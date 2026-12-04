@@ -181,6 +181,11 @@ static void relayout(HWND hDlg)
     lh = rc.bottom - sh - gap - y;
     MoveWindow(A.list, m, y, rc.right - 2 * m, lh, TRUE);
 
+    /* The dialog never forwards WM_SIZE to children, and relayout only
+       measured the bar's height — a maximise left it stranded mid-window,
+       buried under the list, with its words "gone". Dock it explicitly. */
+    MoveWindow(A.status, 0, rc.bottom - sh, rc.right, sh, TRUE);
+
     {   /* status parts */
         int parts[3];
         parts[0] = rc.right * 30 / 100;
