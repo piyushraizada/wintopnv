@@ -268,30 +268,21 @@ HWND proclist_create(HINSTANCE hinst, HWND parent, int id)
     SetWindowLongPtrW(lv, GWLP_USERDATA, (LONG_PTR)g);
 
     /* columns are added by the caller through the macro to keep DPI in one
-       place; here install defaults */
+       place; here install defaults. NOTE: ListView_InsertColumn takes an
+       LVCOLUMNW, not an LVITEMW — the macro is a bare SendMessage with no
+       type check, and the wrong struct silently inserts textless columns. */
     for (i = 0; i < PL_NCOLS; i++) {
-        LVITEMW it;
-        memset(&it, 0, sizeof(it));
-        it.mask = LVIF_TEXT | LVIF_PARAM;
-        it.iSubItem = i;
-        it.pszText = (LPWSTR)pl_cols[i].title;
-        it.lParam = i;
-        ListView_InsertColumn(lv, i, &it);
-        ListView_SetColumnWidth(lv, i, pl_cols[i].width);
-        {
-            HWND hdr = ListView_GetHeader(lv);
-            HDITEMW hi;
-            memset(&hi, 0, sizeof(hi));
-            hi.mask = HDI_FORMAT;
-            if (Header_GetItem(hdr, i, &hi)) {
-                if (pl_cols[i].align != LVCFMT_LEFT)
-                    hi.fmt = (hi.fmt & ~HDF_LEFT) | pl_cols[i].align;
-                if (i == g->sort_col)
-                    hi.fmt = (hi.fmt & ~(HDF_SORTUP | HDF_SORTDOWN)) |
-                             (g->sort_desc ? HDF_SORTDOWN : HDF_SORTUP);
-                Header_SetItem(hdr, i, &hi);
-            }
-        }
+        LVCOLUMNW lc;
+        memset(&lc, 0, sizeof(lc));
+        lc.mask = LVCF_FMT | LVCF_WIDTH | LVCF_TEXT | LVCF_SUBITEM;
+        lc.fmt = pl_cols[i].align;
+        if (i == g->sort_col)
+            lc.fmt |= g->sort_desc ? HDF_SORTDOWN : HDF_SORTUP;
+        lc.cx = pl_cols[i].width;
+        lc.pszText = (LPWSTR)pl_cols[i].title;
+        lc.cchTextMax = (int)wcslen(pl_cols[i].title);
+        lc.iSubItem = i;
+        ListView_InsertColumn(lv, i, &lc);
     }
     return lv;
 }
