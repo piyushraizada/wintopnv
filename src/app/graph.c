@@ -109,6 +109,7 @@ static void graph_paint(HWND hwnd, HDC hdc)
     WCHAR caption[256], readout[96];
     int w, h, i;
     int inset = 1;
+    int top = inset, plot_h;
 
     GetClientRect(hwnd, &rc);
     w = rc.right; h = rc.bottom;
@@ -125,11 +126,26 @@ static void graph_paint(HWND hwnd, HDC hdc)
                    sizeof(caption) / sizeof(WCHAR), readout,
                    sizeof(readout) / sizeof(WCHAR));
 
+    /* Reserve a header band for the caption line (Task Manager style): the
+       trace peaks at 100% inside the plot below it, so a busy GPU can never
+       paint over the name. */
+    if (g && g->font) {
+        SIZE cap;
+        SelectObject(mem, g->font);
+        GetTextExtentPoint32W(mem, L"Apg", 3, &cap);
+        top = inset + cap.cy + 5;
+    }
+    plot_h = h - top - inset - 1;
+    if (plot_h < 4) {          /* degenerate: no room for header + plot */
+        top = inset;
+        plot_h = h - 2 * inset - 1;
+    }
+
     /* grid: four bands */
     gridpen = CreatePen(PS_DOT, 1, RGB(180, 180, 180));
     oldpen = (HPEN)SelectObject(mem, gridpen);
     for (i = 1; i <= 3; i++) {
-        int y = inset + (h - 2 * inset) * i / 4;
+        int y = top + plot_h * i / 4;
         MoveToEx(mem, inset, y, NULL);
         LineTo(mem, w - inset, y);
     }
@@ -152,7 +168,7 @@ static void graph_paint(HWND hwnd, HDC hdc)
             int y;
             if (vv > 1.0) vv = 1.0;
             if (vv < 0.0) vv = 0.0;
-            y = base - (int)(vv * (h - 2 * inset - 2) + 0.5);
+            y = base - (int)(vv * (plot_h - 2) + 0.5);
             pts[np].x = x; pts[np].y = y;
             np++;
         }
@@ -187,7 +203,7 @@ static void graph_paint(HWND hwnd, HDC hdc)
         SetBkMode(mem, TRANSPARENT);
         SetTextColor(mem, RGB(90, 90, 90));
         for (i = 0; i <= 4; i++) {
-            int y = inset + (h - 2 * inset) * i / 4;
+            int y = top + plot_h * i / 4;
             WCHAR lab[48];
             RECT lr;
             SIZE ms;
