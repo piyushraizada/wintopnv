@@ -314,6 +314,15 @@ static INT_PTR CALLBACK main_dlgproc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp)
         A.font = make_font(A.dpi);
         A.dev = 0;
 
+        /* The dialog manager normalizes frame styles out of templates: a
+           template asking for caption/min/max can come back as a borderless
+           overlapped window. Own the frame style in code. */
+        SetWindowLongPtrW(hDlg, GWL_STYLE,
+                          (GetWindowLongPtrW(hDlg, GWL_STYLE) & ~WS_POPUP) |
+                          WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN);
+        SetWindowPos(hDlg, NULL, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+
         icc.dwSize = sizeof(icc);
         icc.dwICC = ICC_TAB_CLASSES | ICC_LISTVIEW_CLASSES | ICC_BAR_CLASSES;
         InitCommonControlsEx(&icc);
