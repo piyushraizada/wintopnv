@@ -146,11 +146,23 @@ static void relayout(HWND hDlg)
 
     MoveWindow(A.tab, m, m, rc.right - 2 * m, tabh, TRUE);
 
-    disp.left = 0; disp.top = 0;
-    disp.right = MulDiv(100, (int)A.dpi, 96); disp.bottom = MulDiv(100, (int)A.dpi, 96);
-    GetWindowRect(A.tab, &disp);
-    MapWindowPoints(NULL, hDlg, (POINT *)&disp, 2);
-    TabCtrl_AdjustRect(A.tab, FALSE, &disp);
+    /* Display area inside the tab container, computed arithmetically from
+       the container rect we just set. Reading live window rects here races
+       WM_SIZE transitions (a maximise->restore once left the graphs 380 px
+       above the container, covering the tab strip). Only the item-row
+       height comes from the control, mapped in its own stable client space. */
+    {
+        RECT ir;
+        int rowh = MulDiv(24, (int)A.dpi, 96);       /* empty: default row */
+        if (TabCtrl_GetItemRect(A.tab, 0, &ir)) {
+            MapWindowPoints(NULL, A.tab, (POINT *)&ir, 2);
+            if (ir.bottom > 0) rowh = ir.bottom;
+        }
+        disp.left = m + MulDiv(2, (int)A.dpi, 96);
+        disp.top = m + rowh + MulDiv(1, (int)A.dpi, 96);
+        disp.right = m + (rc.right - 2 * m) - MulDiv(3, (int)A.dpi, 96);
+        disp.bottom = m + tabh - MulDiv(3, (int)A.dpi, 96);
+    }
 
     dispw = disp.right - disp.left;
     disph = disp.bottom - disp.top;
