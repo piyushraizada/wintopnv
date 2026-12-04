@@ -14,6 +14,7 @@ typedef struct {
     int         dev;
     graph_kind  kind;
     HFONT       font;
+    HFONT       axis_font;   /* smaller, for y-axis tick labels */
 } graph_inst;
 
 typedef struct {
@@ -178,6 +179,34 @@ static void graph_paint(HWND hwnd, HDC hdc)
         DeleteObject(linepen);
     }
 
+    /* y-axis tick labels, right edge: percent for utilisation, bytes for
+       memory. Drawn over the trace so they stay readable when it climbs. */
+    if (g && g->sm && g->axis_font && h >= 40 &&
+        (g->kind == GRAPH_PCT || scale > 1.0)) {
+        HFONT of = (HFONT)SelectObject(mem, g->axis_font);
+        SetBkMode(mem, TRANSPARENT);
+        SetTextColor(mem, RGB(90, 90, 90));
+        for (i = 0; i <= 4; i++) {
+            int y = inset + (h - 2 * inset) * i / 4;
+            WCHAR lab[48];
+            RECT lr;
+            SIZE ms;
+            if (g->kind == GRAPH_PCT)
+                swprintf(lab, sizeof(lab) / sizeof(WCHAR), L"%d%%",
+                         100 - 25 * i);
+            else
+                fmt_bytes(scale * (1.0 - i / 4.0), false, lab,
+                          sizeof(lab) / sizeof(WCHAR));
+            GetTextExtentPoint32W(mem, lab, (int)wcslen(lab), &ms);
+            lr.right = w - 6;
+            lr.left = lr.right - ms.cx - 4;
+            lr.top = (i == 0) ? y + 2 : y - ms.cy - 2;
+            lr.bottom = lr.top + ms.cy;
+            DrawTextW(mem, lab, -1, &lr, DT_RIGHT | DT_TOP | DT_SINGLELINE);
+        }
+        SelectObject(mem, of);
+    }
+
     /* border */
     borderpen = CreatePen(PS_SOLID, 1, RGB(120, 120, 120));
     oldpen = (HPEN)SelectObject(mem, borderpen);
@@ -219,6 +248,7 @@ static LRESULT CALLBACK graph_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_NCDESTROY: {
         graph_inst *g = (graph_inst *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+        if (g && g->axis_font) DeleteObject(g->axis_font);
         free(g);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         return 0;
@@ -234,7 +264,15 @@ static LRESULT CALLBACK graph_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_SETFONT:
         { graph_inst *g = (graph_inst *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-          if (g) g->font = (HFONT)wp; }
+          if (g) {
+              LOGFONTW lf;
+              if (g->axis_font) { DeleteObject(g->axis_font); g->axis_font = NULL; }
+              g->font = (HFONT)wp;
+              if (wp && GetObjectW((HFONT)wp, sizeof(lf), &lf)) {
+                  lf.lfHeight = MulDiv(lf.lfHeight, 75, 100);
+                  g->axis_font = CreateFontIndirectW(&lf);
+              }
+          } }
         return 0;
     case WM_GETDLGCODE:
         return DLGC_STATIC;
