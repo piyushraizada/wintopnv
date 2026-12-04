@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <commctrl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -33,6 +34,9 @@ typedef struct {
     bool      ontop;
     bool      maximized;
     bool      sampler_up;
+    int       selftest;        /* --selftest: drive tabs headless, then quit */
+    int       selftest_done;
+    WCHAR     selftest_path[MAX_PATH];
 } app_t;
 
 static app_t A;
@@ -188,8 +192,8 @@ static void relayout(HWND hDlg)
 
     {   /* status parts */
         int parts[3];
-        parts[0] = rc.right * 30 / 100;
-        parts[1] = rc.right * 75 / 100;
+        parts[0] = rc.right * 28 / 100;
+        parts[1] = rc.right * 63 / 100;
         parts[2] = -1;
         SendMessageW(A.status, SB_SETPARTS, 3, (LPARAM)parts);
     }
@@ -265,10 +269,12 @@ static void refresh_ui(void)
         SendMessageW(A.status, SB_SETTEXTW, 1, (LPARAM)b);
     }
     {
-        int nproc = A.sm.table.count;
+        int on_dev = 0, i;
         int mode = t2_mode(A.sm.t2);
         const WCHAR *src = mode == 1 ? L"NVML" : mode == 2 ? L"nvidia-smi" : L"WDDM counters only";
-        swprintf(b, 256, L"Processes: %d   (vendor data: %s)", nproc, src);
+        for (i = 0; i < A.sm.table.count; i++)
+            if (A.sm.table.rows[i].dev == A.dev) on_dev++;
+        swprintf(b, 256, L"Processes on GPU %d: %d   (vendor: %s)", A.dev, on_dev, src);
         SendMessageW(A.status, SB_SETTEXTW, 2, (LPARAM)b);
     }
     sampler_unlock(&A.sm);
@@ -276,6 +282,88 @@ static void refresh_ui(void)
     InvalidateRect(A.graph1, NULL, FALSE);
     InvalidateRect(A.graph2, NULL, FALSE);
     InvalidateRect(A.statsp, NULL, FALSE);
+}
+
+/* -------------------------------------------------------- adapter switch */
+
+/* One adapter switch: what TCN_SELCHANGE does, kept in one place so the
+   headless selftest drives the identical code path as a user click. */
+static void select_dev(int d)
+{
+    A.dev = d;
+    graph_set_source(A.graph1, &A.sm, A.dev, GRAPH_PCT);
+    graph_set_source(A.graph2, &A.sm, A.dev, GRAPH_BYTES);
+    stats_set_source(A.statsp, &A.sm, A.dev);
+    proclist_set_dev(A.list, A.dev);
+    InvalidateRect(A.graph1, NULL, FALSE);
+    InvalidateRect(A.graph2, NULL, FALSE);
+    InvalidateRect(A.statsp, NULL, FALSE);
+}
+
+/*
+ * --selftest <path>: the tab-filter contract, in-process and headless.
+ * Switches through select_dev() for every adapter and dumps, per tab, what
+ * the list control itself reports visible (read back through the very same
+ * LVN_GETDISPINFO path the screen uses) beside the sampler's per-adapter
+ * row count. Exit code 0 = file written.
+ */
+static void st_json_w(FILE *f, const WCHAR *s)
+{
+    for (; *s; s++) {
+        WCHAR c = *s;
+        if (c == L'"')  fputs("\\\"", f);
+        else if (c == L'\\') fputs("\\\\", f);
+        else if (c < 32 || c >= 0x80) fprintf(f, "\\u%04x", (unsigned)c);
+        else fputc((int)c, f);
+    }
+}
+
+#define ST_COL_NAME 0   /* column order fixed by proclist.c */
+#define ST_COL_DEV  7
+
+static void selftest_run(HWND hDlg)
+{
+    FILE *f = _wfopen(A.selftest_path, L"wb");
+    int d, nad, i;
+    if (!f) { PostQuitMessage(2); return; }
+    sampler_lock(&A.sm);
+    nad = A.sm.nad;
+    sampler_unlock(&A.sm);
+
+    fputs("{\"selftest\":\"tab_filter\",\"tabs\":[", f);
+    for (d = 0; d < nad; d++) {
+        int visible, tcount = 0;
+        select_dev(d);
+        visible = (int)SendMessageW(A.list, LVM_GETITEMCOUNT, 0, 0);
+        sampler_lock(&A.sm);
+        for (i = 0; i < A.sm.table.count; i++)
+            if (A.sm.table.rows[i].dev == d) tcount++;
+        sampler_unlock(&A.sm);
+
+        fprintf(f, "%s{\"dev\":%d,\"visible\":%d,\"table_dev_count\":%d,\"rows\":[",
+                d ? "," : "", d, visible, tcount);
+        for (i = 0; i < visible; i++) {
+            WCHAR name[260], devcell[40];
+            LVITEMW it;
+            name[0] = devcell[0] = 0;
+            memset(&it, 0, sizeof(it));
+            it.mask = LVIF_TEXT; it.iItem = i; it.iSubItem = ST_COL_NAME;
+            it.pszText = name; it.cchTextMax = 260;
+            SendMessageW(A.list, LVM_GETITEMTEXTW, i, (LPARAM)&it);
+            memset(&it, 0, sizeof(it));
+            it.mask = LVIF_TEXT; it.iItem = i; it.iSubItem = ST_COL_DEV;
+            it.pszText = devcell; it.cchTextMax = 40;
+            SendMessageW(A.list, LVM_GETITEMTEXTW, i, (LPARAM)&it);
+            if (i) fputc(',', f);
+            fputc('"', f); st_json_w(f, name);
+            fputc('|', f); st_json_w(f, devcell);
+            fputc('"', f);
+        }
+        fputs("]}", f);
+    }
+    fputs("]}\n", f);
+    fclose(f);
+    DestroyWindow(hDlg);
 }
 
 /* ------------------------------------------------------------ about box */
@@ -371,6 +459,8 @@ static INT_PTR CALLBACK main_dlgproc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp)
         if (sampler_start(&A.sm, hDlg, A.interval_ms, true)) {
             A.sampler_up = true;
             proclist_attach(A.list, &A.sm);
+            /* the list follows the selected tab from the first sample on */
+            proclist_set_dev(A.list, A.dev);
         } else {
             SetWindowTextW(hDlg, L"wintopnv - GPU counters unavailable");
         }
@@ -404,20 +494,17 @@ static INT_PTR CALLBACK main_dlgproc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_APP_SAMPLE:
         refresh_ui();
+        if (A.selftest && !A.selftest_done) {
+            A.selftest_done = 1;
+            selftest_run(hDlg);
+        }
         return TRUE;
     case WM_NOTIFY: {
         NMHDR *nh = (NMHDR *)lp;
         if (nh->hwndFrom == A.tab && nh->code == TCN_SELCHANGE) {
             int sel = TabCtrl_GetCurSel(A.tab);
-            if (sel >= 0) {
-                A.dev = sel;
-                graph_set_source(A.graph1, &A.sm, A.dev, GRAPH_PCT);
-                graph_set_source(A.graph2, &A.sm, A.dev, GRAPH_BYTES);
-                stats_set_source(A.statsp, &A.sm, A.dev);
-                InvalidateRect(A.graph1, NULL, FALSE);
-                InvalidateRect(A.graph2, NULL, FALSE);
-                InvalidateRect(A.statsp, NULL, FALSE);
-            }
+            if (sel >= 0)
+                select_dev(sel);
             return TRUE;
         }
         if (A.list && nh->hwndFrom == A.list)
@@ -493,6 +580,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR cmdline, int nCmdSh
         int rc = sampler_dump(argv[2]);
         LocalFree(argv);
         return rc;
+    }
+    /* headless contract: wintopnv.exe --selftest <path> */
+    if (argv && argc >= 3 && _wcsicmp(argv[1], L"--selftest") == 0) {
+        wcsncpy(A.selftest_path, argv[2], MAX_PATH - 1);
+        A.selftest = 1;
     }
     if (argv) LocalFree(argv);
 

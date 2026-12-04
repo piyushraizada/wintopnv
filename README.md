@@ -20,9 +20,10 @@ proper Windows dialog.
   GPU memory (0–total), filled traces, 60-second window, dashed gridlines.
 - **Sensor panel** — utilization, dedicated memory, temperature, fan, power
   draw/limit, core & memory clocks, PCIe link, driver version, device id.
-- **Process list** — GPU %, GPU memory, type, PID, CPU %, system memory,
-  adapter, user, command line; click any column header to sort; right-click a
-  row to *End task* (with confirmation).
+- **Process list** — shows only the processes of the selected tab's adapter;
+  GPU %, GPU memory, type, PID, CPU %, system memory, adapter, user, command
+  line; click any column header to sort; right-click a row to *End task*
+  (with confirmation).
 - **Resizable** down to a compact panel, up to maximized; every region reflows.
   Per-Monitor v2 DPI aware.
 - **Always on top**, selectable update interval (0.25–2 s), window placement

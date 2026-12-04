@@ -17,6 +17,10 @@ LRESULT proclist_notify(HWND lvhwnd, NMHDR *nh);
    active sort. */
 void proclist_refresh(HWND hwnd);
 
+/* Show only rows whose adapter equals dev (-1 shows all). Takes effect on
+   the next refresh; set it on tab change. */
+void proclist_set_dev(HWND hwnd, int dev);
+
 /* Column header geometry (px) for persistence, and default sort column. */
 int  proclist_sort_column(HWND hwnd, bool *desc);
 void proclist_set_sort(HWND hwnd, int guicol, bool desc);

@@ -22,8 +22,12 @@
 #define PL_IDM_ENDTASK  1
 
 typedef struct {
-    sampler *sm;
-    int      sort_col;   /* GUI column */
+    sampler    *sm;
+    int         dev;          /* adapter filter, -1 = all adapters */
+    int        *idx;          /* visible row -> table row */
+    int         idx_n;
+    int         idx_cap;
+    int         sort_col;   /* GUI column */
     bool     sort_desc;
     bool     ascending_click_seen[PL_NCOLS];
 } pl_inst;
@@ -83,6 +87,40 @@ static void pl_sort(pl_inst *g)
     sampler_unlock(g->sm);
 }
 
+/* Rebuild the visible-row map after a sort; sampler lock must be held.
+   Rows carry their adapter (one row per pid+dev), so the tab filter is a
+   plain dev comparison — no membership guessing. */
+static void pl_reindex(pl_inst *g)
+{
+    int i, n = 0;
+    for (i = 0; i < g->sm->table.count; i++) {
+        if (g->dev >= 0 && g->sm->table.rows[i].dev != g->dev)
+            continue;
+        if (n == g->idx_cap) {
+            int cap = g->idx_cap ? g->idx_cap * 2 : 256;
+            int *nx = (int *)realloc(g->idx, (size_t)cap * sizeof(int));
+            if (!nx) break;
+            g->idx = nx;
+            g->idx_cap = cap;
+        }
+        g->idx[n++] = i;
+    }
+    g->idx_n = n;
+}
+
+/* Sort the shared table, re-map the visible rows, refresh the control. */
+static void pl_reorder(pl_inst *g, HWND hwnd)
+{
+    if (!g->sm) return;
+    pl_sort(g);
+    sampler_lock(g->sm);
+    pl_reindex(g);
+    sampler_unlock(g->sm);
+    if ((int)ListView_GetItemCount(hwnd) != g->idx_n)
+        ListView_SetItemCountEx(hwnd, g->idx_n, LVSICF_NOINVALIDATEALL);
+    InvalidateRect(hwnd, NULL, FALSE);
+}
+
 static void pl_set_text(LV_DISPINFOW *di, pl_inst *g)
 {
     const proc_row *r;
@@ -91,8 +129,11 @@ static void pl_set_text(LV_DISPINFOW *di, pl_inst *g)
     b[0] = 0;
     if (!g || !g->sm) return;
     sampler_lock(g->sm);
-    if ((int)di->item.iItem >= g->sm->table.count) { sampler_unlock(g->sm); return; }
-    r = &g->sm->table.rows[di->item.iItem];
+    if ((int)di->item.iItem < 0 || di->item.iItem >= g->idx_n) {
+        sampler_unlock(g->sm);
+        return;
+    }
+    r = &g->sm->table.rows[g->idx[di->item.iItem]];
     cap = (size_t)di->item.cchTextMax;
 
     switch (di->item.iSubItem) {
@@ -160,7 +201,7 @@ static void pl_show_context(HWND hwnd, pl_inst *g, POINT pt_screen)
     }
     if (row >= 0 && g && g->sm) {
         sampler_lock(g->sm);
-        if (row < g->sm->table.count) pid = g->sm->table.rows[row].pid;
+        if (row < g->idx_n) pid = g->sm->table.rows[g->idx[row]].pid;
         sampler_unlock(g->sm);
     }
     AppendMenuW(menu, MF_STRING, PL_IDM_ENDTASK, L"End task");
@@ -175,8 +216,12 @@ static void pl_show_context(HWND hwnd, pl_inst *g, POINT pt_screen)
     {
         WCHAR name[GCM_NAME_MAX], q[320];
         sampler_lock(g->sm);
-        wcsncpy(name, g->sm->table.rows[row].image, GCM_NAME_MAX - 1);
-        name[GCM_NAME_MAX - 1] = 0;
+        if (row >= 0 && row < g->idx_n) {
+            wcsncpy(name, g->sm->table.rows[g->idx[row]].image, GCM_NAME_MAX - 1);
+            name[GCM_NAME_MAX - 1] = 0;
+        } else {
+            name[0] = 0;
+        }
         sampler_unlock(g->sm);
         swprintf(q, 320,
                  L"End \x201c%s\x201d (PID %lu)?\n\nThe process will be terminated.",
@@ -221,8 +266,7 @@ static LRESULT pl_notify(HWND hwnd, pl_inst *g, NMHDR *nh)
                      (desc ? HDF_SORTDOWN : HDF_SORTUP);
             Header_SetItem((HWND)nh->hwndFrom, col, &hi);
         }
-        pl_sort(g);
-        InvalidateRect(hwnd, NULL, FALSE);
+        pl_reorder(g, hwnd);
         return 0;
     }
     case NM_RCLICK: {
@@ -263,6 +307,7 @@ HWND proclist_create(HINSTANCE hinst, HWND parent, int id)
 
     g = (pl_inst *)calloc(1, sizeof(pl_inst));
     if (!g) { DestroyWindow(lv); return NULL; }
+    g->dev = -1;
     g->sort_col = PL_COL_GPU;
     g->sort_desc = true;
     SetWindowLongPtrW(lv, GWLP_USERDATA, (LONG_PTR)g);
@@ -296,15 +341,16 @@ void proclist_attach(HWND hwnd, sampler *sm)
 void proclist_refresh(HWND hwnd)
 {
     pl_inst *g = (pl_inst *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
-    int count = 0;
     if (!g) return;
-    sampler_lock(g->sm);
-    count = g->sm ? g->sm->table.count : 0;
-    sampler_unlock(g->sm);
-    pl_sort(g);
-    if ((int)ListView_GetItemCount(hwnd) != count)
-        ListView_SetItemCountEx(hwnd, count, LVSICF_NOINVALIDATEALL);
-    InvalidateRect(hwnd, NULL, FALSE);
+    pl_reorder(g, hwnd);
+}
+
+void proclist_set_dev(HWND hwnd, int dev)
+{
+    pl_inst *g = hwnd ? (pl_inst *)GetWindowLongPtrW(hwnd, GWLP_USERDATA) : NULL;
+    if (!g || g->dev == dev) return;
+    g->dev = dev;
+    pl_reorder(g, hwnd);
 }
 
 int proclist_sort_column(HWND hwnd, bool *desc)
