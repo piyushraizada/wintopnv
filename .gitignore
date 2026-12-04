@@ -1,0 +1,45 @@
+# ---- build outputs ----
+build/
+out/
+cmake-build*/
+
+# ---- compiler / linker artifacts ----
+*.obj
+*.o
+*.a
+*.pdb
+*.ilk
+*.exp
+*.iobj
+*.ipdb
+*.map
+
+# ---- CMake local state ----
+CMakeUserPresets.json
+compile_commands.json
+.cache/
+
+# ---- Visual Studio / editors ----
+.vs/
+*.user
+*.suo
+*.vcxproj.user
+.idea/
+.vscode/
+
+# ---- Python test harnesses ----
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# ---- OS junk ----
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ---- patch/temp leftovers ----
+*.orig
+*.rej
+*.tmp
+*.log

@@ -1,0 +1,91 @@
+/* wintopnv - Windows resources */
+#include <windows.h>
+#include "resource.h"
+
+/* ------------------------------------------------------------- manifest */
+1 RT_MANIFEST "wintopnv.manifest"
+
+/* ----------------------------------------------------------------- icon */
+IDI_APP ICON "app.ico"
+
+/* ---------------------------------------------------------------- menus */
+IDR_MAINMENU MENU
+BEGIN
+    POPUP "&File"
+    BEGIN
+        MENUITEM "E&xit",                     IDM_FILE_EXIT
+    END
+    POPUP "&View"
+    BEGIN
+        MENUITEM "Always on &top",            IDM_VIEW_ONTOP
+        MENUITEM SEPARATOR
+        MENUITEM "Update every 0.25 s",       IDM_VIEW_INT_250
+        MENUITEM "Update every 0.5 s",        IDM_VIEW_INT_500
+        MENUITEM "Update every 1 s",          IDM_VIEW_INT_1000
+        MENUITEM "Update every 2 s",          IDM_VIEW_INT_2000
+    END
+    POPUP "&Help"
+    BEGIN
+        MENUITEM "&About wintopnv...",        IDM_HELP_ABOUT
+    END
+END
+
+/* ----------------------------------------------------------- main frame */
+/* An empty resizable dialog: every child (tabs, graphs, stats, list and
+   status bar) is created and laid out in code so DPI changes reflow it. */
+IDD_MAIN DIALOGEX 0, 0, 480, 320
+STYLE DS_SETFONT | DS_CONTROL |
+      WS_POPUP | WS_VISIBLE | WS_MINIMIZEBOX | WS_MAXIMIZEBOX |
+      WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN
+CAPTION "wintopnv"
+MENU IDR_MAINMENU
+FONT 9, "Segoe UI", 400, 0, 0x0
+BEGIN
+END
+
+/* ----------------------------------------------------------- about box */
+IDD_ABOUT DIALOGEX 0, 0, 280, 140
+STYLE DS_MODALFRAME | DS_SETFONT | DS_CENTER |
+      WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "About wintopnv"
+FONT 9, "Segoe UI", 400, 0, 0x0
+BEGIN
+    ICON            IDI_APP, IDC_STATIC, 12, 12, 24, 24
+    LTEXT           "wintopnv",           IDC_STATIC, 46, 12, 220, 10
+    LTEXT           "version",            IDC_VER,    46, 26, 224, 10
+    LTEXT           "A live NVIDIA GPU monitor for Windows, console-free and Task Manager style.",
+                                                        IDC_STATIC, 12, 46, 256, 20
+    LTEXT           "Data: DXGI + performance counters + NVML / nvidia-smi. MIT licensed.",
+                                                        IDC_COPYRIGHT, 12, 70, 256, 20
+    DEFPUSHBUTTON   "OK",                 IDOK,       196, 116, 50, 16
+END
+
+/* -------------------------------------------------------- version info */
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 0,1,0,0
+ PRODUCTVERSION 0,1,0,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Piyush Raizada"
+            VALUE "FileDescription", "wintopnv - NVIDIA GPU monitor"
+            VALUE "FileVersion", "0.1.0.0"
+            VALUE "InternalName", "wintopnv"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Piyush Raizada. MIT."
+            VALUE "OriginalFilename", "wintopnv.exe"
+            VALUE "ProductName", "wintopnv"
+            VALUE "ProductVersion", "0.1.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
