@@ -129,7 +129,15 @@ static bool nvml_load(void)
     if (syslen == 0 || syslen > MAX_PATH - 16) return false;
     wcscat(path, L"\\nvml.dll");
     if (!pe_machine(path, &machine)) return false;
-    if (machine != IMAGE_FILE_MACHINE_I386) return false; /* C1: x64-only DLL */
+    /* NVML must match THIS process's bitness (LoadLibrary rejects a foreign
+       one). nvtop4win ships Win32 and accepted the I386 copy under SysWOW64;
+       wintopnv is x64 and must take the AMD64 copy under System32.
+       Deliberate port divergence from the vendored file. */
+#ifdef _WIN64
+    if (machine != IMAGE_FILE_MACHINE_AMD64) return false;
+#else
+    if (machine != IMAGE_FILE_MACHINE_I386) return false;
+#endif
 
     lib = LoadLibraryW(path);
     if (!lib) return false;
